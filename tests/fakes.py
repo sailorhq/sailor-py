@@ -230,6 +230,7 @@ class ResourceResponse:
     version: str = ""
     etag: str = ""
     encrypted: str = ""
+    decrypted: str = ""
     raise_error: Exception | None = None
 
 
@@ -266,6 +267,7 @@ class FakeServer(httpx.BaseTransport):
         version: str = "1",
         etag: str = "",
         encrypted: str = "",
+        decrypted: str = "",
         raise_error: Exception | None = None,
     ) -> None:
         with self._lock:
@@ -275,6 +277,7 @@ class FakeServer(httpx.BaseTransport):
                 version=version,
                 etag=etag,
                 encrypted=encrypted,
+                decrypted=decrypted,
                 raise_error=raise_error,
             )
 
@@ -354,6 +357,8 @@ class FakeServer(httpx.BaseTransport):
                 resp_headers["ETag"] = spec.etag
             if spec.encrypted:
                 resp_headers["x-resource-encrypted"] = spec.encrypted
+            if spec.decrypted:
+                resp_headers["x-resource-decrypted"] = spec.decrypted
             return httpx.Response(spec.status_code, content=spec.body, headers=resp_headers)
 
         # Fallback endpoint

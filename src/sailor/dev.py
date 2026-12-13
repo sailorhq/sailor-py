@@ -47,7 +47,7 @@ class DevReader:
         self._deps = deps
         self._logger = logger
 
-    def _read_meta(self, cache_path: Path) -> tuple[str, str] | None:
+    def _read_meta(self, cache_path: Path) -> tuple[str, str, bool] | None:
         try:
             raw = self._deps.fs.read_bytes(_meta_path(cache_path))
             data = json.loads(raw.decode("utf-8"))
@@ -59,13 +59,26 @@ class DevReader:
         digest_hex = data.get("hash")
         if not isinstance(version, str) or not isinstance(digest_hex, str):
             return None
-        return version, digest_hex
+        decrypted = data.get("decrypted", False)
+        if not isinstance(decrypted, bool):
+            decrypted = False
+        return version, digest_hex, decrypted
 
-    def _write_cache(self, cache_path: Path, body: bytes, version: str) -> None:
-        self._deps.fs.mkdir_p(cache_path.parent, 0o755)
-        self._deps.fs.write_bytes(cache_path, body, 0o644)
-        meta = json.dumps({"version": version, "hash": _hex_sha256(body)}).encode("utf-8")
-        self._deps.fs.write_bytes(_meta_path(cache_path), meta, 0o644)
+    def _write_cache(
+        self,
+        cache_path: Path,
+        body: bytes,
+        version: str,
+        *,
+        decrypted: bool = False,
+    ) -> None:
+        self._deps.fs.mkdir_p(cache_path.parent, 0o700)
+        self._deps.fs.write_bytes(cache_path, body, 0o600)
+        payload: dict[str, object] = {"version": version, "hash": _hex_sha256(body)}
+        if decrypted:
+            payload["decrypted"] = True
+        meta = json.dumps(payload).encode("utf-8")
+        self._deps.fs.write_bytes(_meta_path(cache_path), meta, 0o600)
 
     def _fail_load(self, state: ResourceState, err: Exception) -> Exception:
         emit_event(
@@ -98,6 +111,7 @@ class DevReader:
             return
 
         meta = self._read_meta(cache_path)
+        meta_decrypted = meta[2] if meta is not None else False
         if meta is None or meta[1] != _hex_sha256(cached):
             emit_event(
                 self._logger,
@@ -107,41 +121,83 @@ class DevReader:
                 path=str(cache_path),
             )
             try:
-                self._state_mgr.apply(state, cached, "", "local_override", now)
+                self._state_mgr.apply(
+                    state,
+                    cached,
+                    "",
+                    "local_override",
+                    now,
+                    decrypted=meta_decrypted or not self._conn.secret_key,
+                )
             except Exception as err:
                 raise self._fail_load(state, err) from err
             return
 
-        meta_version, meta_hash = meta
+        meta_version, meta_hash, meta_decrypted = meta
         try:
             res = self._transport.fetch_resource(state.name, if_none_match=meta_version)
         except httpx.HTTPError as exc:
-            self._use_cached_stale(state, cached, meta_version, now, f"transport: {exc}")
+            self._use_cached_stale(
+                state,
+                cached,
+                meta_version,
+                meta_decrypted,
+                now,
+                f"transport: {exc}",
+            )
             return
 
         self._state_mgr.check_encrypted_header(state, res.encrypted_header)
         if res.status_code == 304:
             try:
-                self._state_mgr.apply(state, cached, meta_version, "cache", now)
+                self._state_mgr.apply(
+                    state,
+                    cached,
+                    meta_version,
+                    "cache",
+                    now,
+                    decrypted=meta_decrypted,
+                )
             except Exception as err:
                 raise self._fail_load(state, err) from err
             return
 
         if res.status_code == 200:
-            if _hex_sha256(res.content) == meta_hash:
+            if _hex_sha256(res.content) == meta_hash and res.decrypted == meta_decrypted:
                 try:
-                    self._state_mgr.apply(state, cached, res.version or meta_version, "cache", now)
+                    self._state_mgr.apply(
+                        state,
+                        cached,
+                        res.version or meta_version,
+                        "cache",
+                        now,
+                        decrypted=res.decrypted,
+                    )
                 except Exception as err:
                     raise self._fail_load(state, err) from err
                 return
             try:
-                self._write_cache(cache_path, res.content, res.version)
-                self._state_mgr.apply(state, res.content, res.version, "server", now)
+                self._write_cache(cache_path, res.content, res.version, decrypted=res.decrypted)
+                self._state_mgr.apply(
+                    state,
+                    res.content,
+                    res.version,
+                    "server",
+                    now,
+                    decrypted=res.decrypted,
+                )
             except Exception as err:
                 raise self._fail_load(state, err) from err
             return
 
-        self._use_cached_stale(state, cached, meta_version, now, f"HTTP {res.status_code}")
+        self._use_cached_stale(
+            state,
+            cached,
+            meta_version,
+            meta_decrypted,
+            now,
+            f"HTTP {res.status_code}",
+        )
 
     def _load_cold(self, state: ResourceState, cache_path: Path, now: float) -> None:
         try:
@@ -156,8 +212,15 @@ class DevReader:
             raise self._fail_load(state, err)
 
         try:
-            self._write_cache(cache_path, res.content, res.version)
-            self._state_mgr.apply(state, res.content, res.version, "server", now)
+            self._write_cache(cache_path, res.content, res.version, decrypted=res.decrypted)
+            self._state_mgr.apply(
+                state,
+                res.content,
+                res.version,
+                "server",
+                now,
+                decrypted=res.decrypted,
+            )
         except Exception as err:
             raise self._fail_load(state, err) from err
 
@@ -166,11 +229,12 @@ class DevReader:
         state: ResourceState,
         cached: bytes,
         version: str,
+        decrypted: bool,
         now: float,
         cause: str,
     ) -> None:
         try:
-            self._state_mgr.apply(state, cached, version, "cache", now)
+            self._state_mgr.apply(state, cached, version, "cache", now, decrypted=decrypted)
         except Exception as err:
             raise self._fail_load(state, err) from err
         self._state_mgr.mark_stale(state, cause, now)
@@ -187,6 +251,7 @@ class DevReader:
             return
 
         meta = self._read_meta(state.cache_path)
+        meta_decrypted = meta[2] if meta is not None else False
         if meta is None or meta[1] != _hex_sha256(data):
             emit_event(
                 self._logger,
@@ -197,7 +262,14 @@ class DevReader:
             )
 
         try:
-            self._state_mgr.apply(state, data, "", "cache", now)
+            self._state_mgr.apply(
+                state,
+                data,
+                "",
+                "cache",
+                now,
+                decrypted=meta_decrypted or not self._conn.secret_key,
+            )
         except Exception as err:
             self._state_mgr.note_decode_failure(state, data, err)
             self._state_mgr.mark_stale(state, f"decode: {err}", now)

@@ -61,9 +61,9 @@ def test_c44_dev_cold_cache_writes_files_with_modes():
         cache_p = _cache_file(h.home)
         meta_p = Path(f"{cache_p}.meta.json")
         assert h.fs.read_bytes(cache_p) == body
-        assert h.fs.file_modes[cache_p] == 0o644
-        assert h.fs.file_modes[meta_p] == 0o644
-        assert h.fs.dir_modes[cache_p.parent] == 0o755
+        assert h.fs.file_modes[cache_p] == 0o600
+        assert h.fs.file_modes[meta_p] == 0o600
+        assert h.fs.dir_modes[cache_p.parent] == 0o700
         meta = json.loads(h.fs.read_bytes(meta_p))
         assert meta == {"version": "7", "hash": hashlib.sha256(body).hexdigest()}
     finally:

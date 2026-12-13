@@ -18,6 +18,7 @@ class FetchResult:
     content: bytes
     version: str
     encrypted_header: str
+    decrypted: bool = False
 
 
 def version_from_headers(headers: httpx.Headers) -> str:
@@ -59,7 +60,7 @@ class Transport:
 
     def fetch_resource(self, name: str, *, if_none_match: str = "") -> FetchResult:
         """GET ``/api/v1/resource/{ns}/{app}/{name}`` with explicit timeout (CONS-CFG-2)."""
-        headers: dict[str, str] = {}
+        headers: dict[str, str] = {"X-Sailor-Decrypt": "server"}
         if self._conn.token:
             headers["x-token"] = self._conn.token
         if if_none_match:
@@ -75,6 +76,7 @@ class Transport:
             content=resp.content,
             version=version_from_headers(resp.headers),
             encrypted_header=resp.headers.get("x-resource-encrypted", ""),
+            decrypted=resp.headers.get("x-resource-decrypted", "").strip().lower() == "true",
         )
 
     def post_report(self, name: str, body: bytes) -> httpx.Response:

@@ -57,7 +57,14 @@ class VolumeReader:
             return
 
         try:
-            self._state_mgr.apply(state, data, "", "volume", now)
+            self._state_mgr.apply(
+                state,
+                data,
+                "",
+                "volume",
+                now,
+                decrypted=not self._conn.secret_key,
+            )
         except Exception as err:
             emit_event(
                 self._logger,
@@ -79,7 +86,14 @@ class VolumeReader:
             return
 
         try:
-            self._state_mgr.apply(state, data, "", "volume", now)
+            self._state_mgr.apply(
+                state,
+                data,
+                "",
+                "volume",
+                now,
+                decrypted=not self._conn.secret_key,
+            )
         except Exception as err:
             self._state_mgr.note_decode_failure(state, data, err)
             self._state_mgr.mark_stale(state, f"decode: {err}", now)

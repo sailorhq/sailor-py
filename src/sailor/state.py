@@ -97,11 +97,13 @@ class StateManager:
         src: bytes,
         version: str,
         now: float,
+        *,
+        decrypted: bool = False,
     ) -> bool:
-        """Decrypt, decode, and atomically replace state (CONS-STATE-5)."""
+        """Decrypt (unless already server-decrypted), decode, and atomically replace state."""
         digest = digest_of(src)
         plain = src
-        if state.encrypted:
+        if state.encrypted and not decrypted:
             plain = decrypt_resource(
                 src,
                 access_key=self._conn.access_key,
@@ -138,10 +140,12 @@ class StateManager:
         version: str,
         source: str,
         now: float,
+        *,
+        decrypted: bool = False,
     ) -> None:
         """Store bytes and emit ``resource.loaded`` or ``resource.changed`` (CONS-STATE-2/6)."""
         old_version, old_digest = state.version_digest()
-        changed = self.store_source(state, body, version, now)
+        changed = self.store_source(state, body, version, now, decrypted=decrypted)
         if not changed:
             return
 

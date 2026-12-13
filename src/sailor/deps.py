@@ -82,6 +82,8 @@ class _RealFS:
         for d in reversed(missing):
             if d.exists():
                 os.chmod(d, mode)
+        if path.exists():
+            os.chmod(path, mode)
 
 
 class _RealTimerHandle:

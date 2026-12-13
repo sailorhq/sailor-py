@@ -89,7 +89,7 @@ init = InitOption(
 
 Precedence is strictly exclusive (first matching rule wins):
 
-1. `SAILOR_URI` env var (`sailor://AK:SK@host:port/ns/app?scheme=https`) + optional `SAILOR_TOKEN`.
+1. `SAILOR_URI` env var (`sailor://host:port/ns/app?scheme=https`, or legacy `sailor://AK:SK@host:port/ns/app?scheme=https`) + `SAILOR_TOKEN`.
 2. `use_local_config=True` (`~/.sailor/config`, with `namespace` and `app` on `ConnectionOption`; caller `token` overrides file token).
 3. `ConnectionOption.uri` (uses `ConnectionOption.token`, else `SAILOR_TOKEN`).
 4. `ConnectionOption.addr` (requires `namespace` and `app`; uses `ConnectionOption.token` only).

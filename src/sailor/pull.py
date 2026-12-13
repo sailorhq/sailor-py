@@ -72,7 +72,14 @@ class Poller:
             return
 
         try:
-            self._state_mgr.apply(state, res.content, res.version, "server", now)
+            self._state_mgr.apply(
+                state,
+                res.content,
+                res.version,
+                "server",
+                now,
+                decrypted=res.decrypted,
+            )
         except Exception as err:
             emit_event(
                 self._logger,
@@ -119,7 +126,14 @@ class Poller:
 
         if res.status_code == 200:
             try:
-                self._state_mgr.apply(state, res.content, res.version, "server", now)
+                self._state_mgr.apply(
+                    state,
+                    res.content,
+                    res.version,
+                    "server",
+                    now,
+                    decrypted=res.decrypted,
+                )
             except Exception as err:
                 self._state_mgr.note_decode_failure(state, res.content, err)
                 self._state_mgr.mark_stale(state, f"decode: {err}", now)

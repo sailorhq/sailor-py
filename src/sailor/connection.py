@@ -69,7 +69,7 @@ def is_loopback_addr(addr: str) -> bool:
 
 
 def parse_uri(raw: str) -> ResolvedConnection:
-    """Parse ``sailor://<ak>:<sk>@<host>[:port]/<ns>/<app>[?scheme=<http|https>]``."""
+    """Parse ``sailor://[<ak>:<sk>@]<host>[:port]/<ns>/<app>[?scheme=<http|https>]``."""
     try:
         parts = urlsplit(raw)
         # Access port to trigger ValueError on malformed port specifications.
@@ -81,23 +81,26 @@ def parse_uri(raw: str) -> ResolvedConnection:
         raise InvalidURIPrefixError(f"URI scheme must be 'sailor', got {parts.scheme!r}")
 
     netloc = parts.netloc
-    if "@" not in netloc:
-        raise MissingAccessKeyError("URI is missing userinfo")
-    userinfo, hostport = netloc.rsplit("@", 1)
+    access_key = ""
+    secret_key = ""
+    if "@" in netloc:
+        userinfo, hostport = netloc.rsplit("@", 1)
 
-    if ":" not in userinfo:
-        access_key = unquote(userinfo)
+        if ":" not in userinfo:
+            access_key = unquote(userinfo)
+            if not access_key:
+                raise MissingAccessKeyError("URI access key is empty")
+            raise MissingSecretKeyError("URI is missing secret key")
+
+        raw_ak, raw_sk = userinfo.split(":", 1)
+        access_key = unquote(raw_ak)
+        secret_key = unquote(raw_sk)
         if not access_key:
             raise MissingAccessKeyError("URI access key is empty")
-        raise MissingSecretKeyError("URI is missing secret key")
-
-    raw_ak, raw_sk = userinfo.split(":", 1)
-    access_key = unquote(raw_ak)
-    secret_key = unquote(raw_sk)
-    if not access_key:
-        raise MissingAccessKeyError("URI access key is empty")
-    if not secret_key:
-        raise MissingSecretKeyError("URI secret key is empty")
+        if not secret_key:
+            raise MissingSecretKeyError("URI secret key is empty")
+    else:
+        hostport = netloc
 
     if not hostport:
         raise NoConnectionError("URI has no host")

@@ -6,7 +6,7 @@ Sailor v1 Consumer Specification (`SAILOR_CONSUMER.md`).
 
 - **Typed** config & secrets via Pydantic v2 models (`resource(..., model=...)` and `consumer.get(name, Type)`)
 - **Three fetch modes**: `PULL` (poll the Sailor API), `VOLUME` (read mounted directories with 500 ms debounced reloads), and `DEV` (cached local development with `.meta.json` sidecar & override detection)
-- **End-to-end secret decryption** — envelope decryption (HKDF-SHA256 KEK → per-record DEK → AES-256-GCM)
+- **Server-side & legacy secret decryption** — negotiates server-side decryption (`X-Sailor-Decrypt: server`) with opaque project-scoped tokens, with backwards-compatible client-side envelope decryption fallback
 - **Fallback** to HTTP snapshot (`SAILOR_FALLBACK_BASE_URL/{app}-{name}.sailor.fall`) when initial VOLUME or PULL fetch fails
 - **Consumer reporting** — async change reports and 10-minute heartbeats when a token is configured
 - **Structured redacted logging** — injectable `Logger` protocol with default stderr output
@@ -37,8 +37,8 @@ class AppSecrets(BaseModel):
 
 init = InitOption(
     connection=ConnectionOption(
-        uri="sailor://ACCESS:SECRET@sailor.example.com/team/billing?scheme=https",
-        token="app-token",
+        uri="sailor://sailor.example.com/team/billing?scheme=https",
+        token="slr_app_...",
     ),
     resources=[
         defaults.config_pull_default(AppConfig),       # poll "config" every 10s
@@ -91,7 +91,7 @@ init = InitOption(
 
 Connection is chosen by the first matching rule (never merged across sources):
 
-1. `SAILOR_URI` env var (`sailor://<ak>:<sk>@<host>[:port]/<ns>/<app>[?scheme=http|https]`) + `SAILOR_TOKEN`
+1. `SAILOR_URI` env var (`sailor://[<ak>:<sk>@]<host>[:port]/<ns>/<app>[?scheme=http|https]`) + `SAILOR_TOKEN`
 2. `use_local_config=True` (`~/.sailor/config`, requiring `namespace` and `app`; caller `token` overrides file token)
 3. `ConnectionOption.uri` (`token` field, else `SAILOR_TOKEN`)
 4. `ConnectionOption.addr` (requires `namespace` and `app`; `SAILOR_TOKEN` is ignored)
